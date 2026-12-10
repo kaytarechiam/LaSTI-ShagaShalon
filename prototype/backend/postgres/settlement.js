@@ -104,6 +104,8 @@ export function createSettlement(db) {
         }
       } else if (path==='/api/settlement/adjust') {
         if (!invoice || invoice.paid_at) fail(409,'Tagihan belum dibuat atau sudah lunas.');
+        if (await one(tx,'SELECT order_id FROM midtrans_attempts WHERE reservation=$1 AND closed IS NULL',[id]))
+          fail(409,'Pembayaran online masih aktif. Periksa status pembayaran sebelum mengoreksi tagihan.');
         const reason=text(data.reason,500);
         if (!Number.isInteger(data.total)||data.total<0||data.total>1000000000||!reason) fail(400,'Isi jumlah dan alasan koreksi yang valid.');
         await tx.query('INSERT INTO invoice_adjustments(reservation,old_total,new_total,reason,actor,created) VALUES($1,$2,$3,$4,$5,$6)',[id,invoice.total,data.total,reason,account.id,Date.now()]);
@@ -115,6 +117,8 @@ export function createSettlement(db) {
           if (invoice.method!==data.method) fail(409,'Pembayaran sudah dicatat dengan metode lain.');
           return invoice;
         }
+        if (await one(tx,'SELECT order_id FROM midtrans_attempts WHERE reservation=$1 AND closed IS NULL',[id]))
+          fail(409,'Pembayaran online masih aktif. Periksa status pembayaran sebelum mencatat pembayaran lain.');
         await tx.query('INSERT INTO payments(reservation,amount,method,actor,created) VALUES($1,$2,$3,$4,$5)',[id,invoice.total,data.method,account.id,Date.now()]);
         await event(tx,account,id,'PAYMENT_RECORDED');
       } else fail(404,'Halaman tidak ditemukan.');

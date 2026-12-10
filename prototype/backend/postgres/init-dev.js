@@ -14,6 +14,8 @@ if (!process.env.DATABASE_URL) {
     await db.query(settlement);
     const reportIndexes = await readFile(new URL('./004-report-indexes.sql', import.meta.url), 'utf8');
     await db.query(reportIndexes);
+    const midtrans = await readFile(new URL('./005-midtrans.sql', import.meta.url), 'utf8');
+    await db.query(midtrans);
     console.log('Development schema created. Set DATABASE_URL when starting the application to use PostgreSQL.');
   } catch (error) {
     // Connection errors may contain credentials; report only a PostgreSQL error code.

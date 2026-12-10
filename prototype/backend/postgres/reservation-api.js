@@ -3,6 +3,7 @@ import { today } from '../catalog.js';
 import { createAccountStore } from './accounts.js';
 import { initializeConfig, getConfig, serviceBundle, availableSlots, getItems, writeTerms } from './scheduling.js';
 import { createSettlement } from './settlement.js';
+import { createMidtransPayments } from './midtrans.js';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const ttl = 8 * 3600;
@@ -58,10 +59,11 @@ async function owned(db, id, account) {
   return one(db, customerRows + ' WHERE r.id=$1 AND r.account=$2', [id, account]);
 }
 
-export async function createPostgresReservationApi(db, { operations } = {}) {
+export async function createPostgresReservationApi(db, { operations, midtrans } = {}) {
   await initializeConfig(db);
   const accounts = createAccountStore(db);
   const settlement = createSettlement(db);
+  const onlinePayments = createMidtransPayments(db, midtrans);
   function token(req) { return req.headers.cookie?.match(/(?:^|;\s*)shaga_session=([a-f0-9]{64})(?:;|$)/)?.[1]; }
   function setCookie(req, res, value, age) {
     const secure = req.socket?.encrypted || (process.env.VERCEL && req.headers['x-forwarded-proto'] === 'https');
@@ -115,8 +117,13 @@ export async function createPostgresReservationApi(db, { operations } = {}) {
     try {
       const post = req.method === 'POST';
       if (!post && req.method !== 'GET') throw new ApiError(405, 'Metode tidak didukung.');
+      const route = url.pathname;
+      if (route === '/api/payments/midtrans/notification') {
+        if (!post) throw new ApiError(405, 'Metode tidak didukung.');
+        return send(200, await onlinePayments.notification(await body(req)));
+      }
       if (post && (req.headers['sec-fetch-site'] === 'cross-site' || (req.headers.origin && req.headers.origin !== url.origin))) throw new ApiError(403, 'Permintaan ditolak.');
-      const route = url.pathname, currentToken = token(req), account = await getAccount(req);
+      const currentToken = token(req), account = await getAccount(req);
       if (!post && route === '/api/session') return send(200, { account: account || null });
       if (post && route === '/api/logout') {
         if (currentToken) await accounts.removeSession(digest(currentToken));
@@ -140,9 +147,21 @@ export async function createPostgresReservationApi(db, { operations } = {}) {
       }
       if (!post && route === '/api/public-catalog') return send(200, { services: (await getConfig(db)).services });
       if (!account) throw new ApiError(401, 'Masuk untuk melanjutkan reservasi.');
+      if (route === '/api/payments/midtrans/checkout') {
+        if (!post) throw new ApiError(405, 'Metode tidak didukung.');
+        return send(200, await onlinePayments.checkout(account, (await body(req)).id));
+      }
+      if (route === '/api/payments/midtrans/status') {
+        if (post) throw new ApiError(405, 'Metode tidak didukung.');
+        return send(200, await onlinePayments.status(account, url.searchParams.get('id')));
+      }
       if (post && route === '/api/profile') return send(200, { account: await accounts.updateProfile(account.id, ...Object.values(contact(await body(req)))) });
-      if (route.startsWith('/api/settlement/'))
-        return send(200, await settlement.route(account,route,url.searchParams,post ? await body(req) : null));
+      if (route.startsWith('/api/settlement/')) {
+        const data = post ? await body(req) : null;
+        if (post && account.role === 'staff' && ['/api/settlement/pay','/api/settlement/adjust'].includes(route))
+          await onlinePayments.reconcileForStaff(account, data.id);
+        return send(200, await settlement.route(account,route,url.searchParams,data));
+      }
       if (!post && route === '/api/queue' && account.role === 'customer' && operations)
         return send(200, await operations.customerQueue(account,url.searchParams.get('id')));
       if (route.startsWith('/api/ops/')) {
