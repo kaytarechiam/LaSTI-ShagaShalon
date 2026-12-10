@@ -128,7 +128,7 @@ export interface InvoiceDetail {
   total: number;
   created: number;
   paid_amount: number | null;
-  method: 'CASH' | 'TRANSFER' | 'OTHER' | null;
+  method: 'CASH' | 'TRANSFER' | 'OTHER' | 'MIDTRANS' | null;
   paid_at: number | null;
   adjustments?: InvoiceAdjustment[];
 }
@@ -274,6 +274,7 @@ export const PAYMENT_METHOD_LABELS: Record<string, string> = {
   CASH: 'Tunai',
   TRANSFER: 'Transfer',
   OTHER: 'Lainnya',
+  MIDTRANS: 'Midtrans',
 };
 
 export const BLOCK_KIND_LABELS: Record<BlockKind, string> = {

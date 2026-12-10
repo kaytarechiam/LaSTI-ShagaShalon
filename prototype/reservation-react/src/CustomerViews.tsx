@@ -29,6 +29,7 @@ import {
   type Slot,
 } from './api';
 import { EmptyState, go, MetricCard, Notice, PageHeader, StatusBadge } from './components/ui';
+import { MidtransPayment } from './components/MidtransPayment';
 
 type Queue = {
   ticket: number | null;
@@ -1149,9 +1150,14 @@ function VisitSection({ id, row }: { id: string; row: Reservation }) {
                 : 'Tercatat pada sistem Shaga Salon.'}
             </small>
             {settlement?.invoice?.paid_at && (
-              <small>Pembayaran dicatat setelah diverifikasi petugas salon.</small>
+              <small>{settlement.invoice.method === 'MIDTRANS' ? 'Pembayaran diverifikasi melalui Midtrans.' : 'Pembayaran dicatat setelah diverifikasi petugas salon.'}</small>
             )}
           </div>
+          {settlement?.invoice && !settlement.invoice.paid_at && settlement.invoice.total > 0 && (
+            <MidtransPayment key={id} id={id} onRefresh={async () => {
+              setSettlement(await api<Settlement>('/settlement/detail?' + new URLSearchParams({ id })));
+            }} />
+          )}
 
           {settlement?.feedback ? (
             <div className="m-confirmed m-feedback-done">
@@ -1162,7 +1168,7 @@ function VisitSection({ id, row }: { id: string; row: Reservation }) {
             </div>
           ) : settlement && !settlement.invoice?.paid_at ? (
             <p className="m-muted" role="status">
-              Formulir feedback sukarela tersedia setelah petugas mencatat pembayaran lunas.
+              Formulir feedback sukarela tersedia setelah pembayaran terverifikasi lunas.
             </p>
           ) : (
             settlement && (
